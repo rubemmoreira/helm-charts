@@ -1,0 +1,151 @@
+# Default values for springboot-app.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# Número de réplicas da aplicação
+replicaCount: 2
+
+# Configuração da imagem Docker
+image:
+  repository: ghcr.io/rubemmoreira/springboot-app  # Alterado para seu usuário
+  pullPolicy: Always
+  tag: "meu-lab-kubernetes"
+
+# Configuração do Spring Boot
+spring:
+  profile: "dev"  # Perfil ativo (dev, homolog, prod)
+  # Você pode adicionar outras configurações específicas aqui
+
+# Variáveis de ambiente adicionais
+env:
+  - name: SPRING_PROFILES_ACTIVE
+    value: "{{ .Values.spring.profile }}"
+  - name: JAVA_OPTS
+    value: "-Xms256m -Xmx512m"
+  # Exemplo de variável para banco de dados
+  # - name: DATABASE_URL
+  #   value: "jdbc:postgresql://postgres-service:5432/mydb"
+
+# Secrets (serão criados separadamente ou via External Secrets)
+secrets:
+  enabled: false
+  # Se usar External Secrets Operator
+  # secretStoreRef:
+  #   name: vault-backend
+  #   kind: SecretStore
+
+# Configuração do Service
+service:
+  type: ClusterIP
+  port: 8080  # Spring Boot geralmente roda na 8080
+  targetPort: 8080
+
+# Ingress (para expor externamente)
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+    # nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: app-dev.seudominio.com  # ALTERE
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: springboot-app-tls
+      hosts:
+        - app-dev.seudominio.com  # ALTERE
+
+# Recursos (importante para Spring Boot)
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 500m
+    memory: 512Mi
+
+# Probes específicas para Spring Boot
+livenessProbe:
+  httpGet:
+    path: /actuator/health/liveness  # Endpoint do Spring Boot Actuator
+    port: 8080
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /actuator/health/readiness  # Endpoint do Spring Boot Actuator
+    port: 8080
+  initialDelaySeconds: 30
+  periodSeconds: 5
+  failureThreshold: 3
+
+# Startup probe (opcional, para aplicações que demoram para iniciar)
+startupProbe:
+  httpGet:
+    path: /actuator/health/readiness
+    port: 8080
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  failureThreshold: 30
+
+# Configuração do HPA (Horizontal Pod Autoscaler)
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Configuração do ServiceAccount
+serviceAccount:
+  create: true
+  automount: true
+  annotations: {}
+  name: ""
+
+# Configurações de segurança
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 2000
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+# Volumes (se precisar de persistência)
+volumes: []
+  # - name: config
+  #   configMap:
+  #     name: app-config
+
+volumeMounts: []
+  # - name: config
+  #   mountPath: /app/config
+  #   readOnly: true
+
+# Configurações avançadas
+nodeSelector: {}
+
+tolerations: []
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - springboot-app
+          topologyKey: kubernetes.io/hostname
